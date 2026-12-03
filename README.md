@@ -1,22 +1,19 @@
 # `solflare-tg-pay`
 
-Zero-dependency, zero-custody **Solflare deposit button, native copy-address button & Universal Link builder** for Telegram bots and Mini Apps on Solana.
+Zero-dependency TypeScript helpers for Telegram deposit buttons, native copy-address buttons, and Solflare Mobile universal links on Solana.
 
-Built and battle-tested in production by [squads.fun](https://squads.fun) as a standalone MIT-licensed package to bridge Telegram bots and 1-tap Solflare funding on desktop and mobile — with zero backend custody, zero Solana SDK dependencies on your bot server, and runtime-agnostic ESM (Node 20+, Bun, Deno, Workers, browsers).
+[squads.fun](https://squads.fun) built this package for Telegram bots that accept SOL without holding keys on the bot server. It ships as standard ESM for Node 20+, Bun, Deno, Cloudflare Workers, and browsers.
 
-## Why `solflare-tg-pay`?
+## Deposit flow
 
-- **Zero runtime dependencies & ultra-fast validation:** Exact 32-byte Solana `PublicKey` validation (both Ed25519 wallets and off-curve PDAs such as Squads vaults/ATAs) using zero-allocation lexicographic Base58 bounds (~49 ns/op, ~20M ops/sec; >175x faster invalid/overflow rejection) and a pure 32-bit `Math.imul` `decodeBase58` codec — no `@solana/web3.js` required on your bot backend.
-- **Desktop + Mobile Solflare handoff:** Pairs with the included zero-custody `/deposit` page template:
-  - **Desktop / Solflare In-App Browser:** Connects to `window.solflare`, builds a native `SystemProgram.transfer`, signs & confirms over HTTP polling via an allowlisted same-origin `/api/rpc` proxy (keeping your RPC API key server-side), and displays a 1-tap **Return to Telegram** button (`?start=dep_<sig>`).
-  - **Mobile Telegram WebView (iOS & Android):** Launches Solflare Mobile directly via Solflare's official browse Universal Link (`https://solflare.com/ul/v1/browse/<encoded_url>?ref=<origin>`) synchronously inside the tap handler (avoiding iOS WebView redirect blocks), plus a native copy-address fallback.
-- **Native Telegram Bot API 7.11+ & 9.4+ buttons:** Ships `solanaCopyAddressButton()` (`copy_text`) for 1-tap clipboard copy with Telegram's native toast, optional Bot API 9.4 `style: "primary" | "success" | "danger"` button coloring (cleanly omitted when unset; older clients fall back gracefully), and `solflareDepositRow()`.
-- **Hardened anti-spoofing & security invariants:**
-  - Enforces `https:` URLs (`http://localhost` / `http://127.0.0.1` dev excepted) and rejects embedded URL credentials (`user:pass@`) on `baseUrl`, `depositUrl`, and `ref`.
-  - Prevents query-parameter smuggling by scrubbing pre-existing `to`, `label`, `amount`, `return`, and `cluster` parameters on `baseUrl`.
-  - Strips ASCII C0/DEL, C1, and Unicode BiDi spoofing control characters from labels, trims cleanly, and caps at 80 UTF-16 code units without splitting emoji surrogate pairs.
-  - Strictly validates `https://t.me/<path>` return deep links (rejecting credentials, custom ports, `//` empty path segments, dot-segment collapses, and whitespace-only paths).
-  - Bounds SOL amounts (`0.001`–`1000 SOL`) with non-scientific decimal formatting (≤ 6 decimals) and exact safe-integer lamports conversion.
+Telegram's mobile in-app browser does not inject `window.solflare`. Wallet popups fail inside that webview, and `solana:` links break across iOS and Android clients.
+
+This package pairs bot-side Telegram buttons with a static `/deposit` page:
+
+- On mobile Telegram, `/deposit` renders a synchronous link to `https://solflare.com/ul/v1/browse/<encoded_url>?ref=<origin>`. Tapping that link opens the same page inside Solflare Mobile's browser, where `window.solflare` works.
+- On desktop or inside Solflare Mobile, the page connects `window.solflare`, builds a `SystemProgram.transfer`, and asks the wallet to sign. It confirms the transaction with HTTP polling through a same-origin `/api/rpc` proxy so your RPC API key stays on the server.
+- After confirmation, the page displays a return link to `https://t.me/<bot>?start=dep_<sig>` so your bot can check the deposit on-chain.
+- For users on Phantom, Backpack, or other wallets, `solanaCopyAddressButton` outputs a Telegram Bot API 7.11 `copy_text` button that copies the validated address in one tap.
 
 ## Install
 
@@ -24,7 +21,7 @@ Built and battle-tested in production by [squads.fun](https://squads.fun) as a s
 npm install solflare-tg-pay
 ```
 
-## Quick Start
+## Quick start
 
 ```ts
 import {
@@ -35,7 +32,7 @@ import {
   buildSolflareUniversalLink,
 } from "solflare-tg-pay";
 
-// 1-row Telegram inline keyboard: [🔥 Deposit with Solflare (blue)] [📋 Copy Address]
+// One Telegram inline keyboard row: blue Solflare deposit button + copy-address button
 const inline_keyboard = [
   solflareDepositRow({
     baseUrl: "https://yourapp.example/deposit",
@@ -46,7 +43,7 @@ const inline_keyboard = [
   }),
 ];
 
-// Works directly with grammY, Telegraf, node-telegram-bot-api, or raw Bot API fetch:
+// Pass reply_markup to grammY, Telegraf, node-telegram-bot-api, or raw Bot API fetch
 await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
   method: "POST",
   headers: { "content-type": "application/json" },
@@ -58,28 +55,28 @@ await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendM
 });
 ```
 
-## API Reference
+## API
 
 ### `buildDepositUrl(options)`
 
-Builds a strictly validated, idempotent URL to your zero-custody `/deposit` page.
+Builds a validated URL to your hosted `/deposit` page. Calling `buildDepositUrl` again with its own output as `baseUrl` returns the same URL.
 
 ```ts
 const url = buildDepositUrl({
   baseUrl: "https://yourapp.example/deposit",
   to: "3a7ccC5YvJGFxsKG5aZjYrQTjxbnQMve6qvQZRs473GD",
-  label: "Degens HQ Squad",                               // optional, max 80 chars, control/BiDi stripped
-  amountSol: 0.25,                                        // optional, bounded 0.001..1000 SOL
-  returnUrl: "https://t.me/your_bot?start=dep_ab12cd34",  // optional https://t.me/<path>
-  cluster: "mainnet-beta",                                // optional: "mainnet-beta" | "devnet" | "testnet"
+  label: "Degens HQ Squad",                              // optional, max 80 UTF-16 units
+  amountSol: 0.25,                                       // optional, 0.001 to 1000 SOL
+  returnUrl: "https://t.me/your_bot?start=dep_ab12cd34", // optional https://t.me/<path>
+  cluster: "mainnet-beta",                               // optional: "mainnet-beta" | "devnet" | "testnet"
 });
 ```
 
-Throws descriptive error codes on invalid input: `INVALID_BASE_URL`, `BASE_URL_MUST_BE_HTTPS`, `INVALID_SOLANA_ADDRESS`, `AMOUNT_SOL_OUT_OF_RANGE`, `INVALID_TELEGRAM_RETURN_URL`, `INVALID_CLUSTER`.
+Throws `INVALID_BASE_URL`, `BASE_URL_MUST_BE_HTTPS`, `INVALID_SOLANA_ADDRESS`, `AMOUNT_SOL_OUT_OF_RANGE`, `INVALID_TELEGRAM_RETURN_URL`, or `INVALID_CLUSTER` when validation fails.
 
 ### `buildSolflareUniversalLink({ depositUrl, ref? })`
 
-Wraps a validated HTTPS (or localhost dev) deposit URL in Solflare Mobile's official browse Universal Link (`https://solflare.com/ul/v1/browse/<encoded_url>?ref=<origin>`) for iOS & Android handoff out of Telegram's in-app WebView.
+Wraps a validated deposit URL in Solflare Mobile's browse universal link (`https://solflare.com/ul/v1/browse/<encoded_url>?ref=<origin>`).
 
 ```ts
 const mobileLink = buildSolflareUniversalLink({
@@ -88,11 +85,11 @@ const mobileLink = buildSolflareUniversalLink({
 });
 ```
 
-Throws `INVALID_DEPOSIT_URL`, `DEPOSIT_URL_MUST_BE_HTTPS`, or `INVALID_REF_URL` on invalid or non-HTTPS URLs.
+Throws `INVALID_DEPOSIT_URL`, `DEPOSIT_URL_MUST_BE_HTTPS`, or `INVALID_REF_URL` on invalid input.
 
 ### `solflareDepositButton(options)`
 
-Returns a standard Telegram `InlineKeyboardButton` (`{ text, url, style? }`).
+Returns a Telegram `InlineKeyboardButton` (`{ text, url, style? }`).
 
 ```ts
 const btn = solflareDepositButton({
@@ -101,49 +98,54 @@ const btn = solflareDepositButton({
   label: "Degens HQ Squad",
   returnUrl: "https://t.me/your_bot?start=dep_ab12cd34",
   text: "🔥 Deposit with Solflare", // default
-  style: "primary",                 // optional Bot API 9.4 button color
+  style: "primary",                 // optional Bot API 9.4 button style
 });
 ```
 
 ### `solanaCopyAddressButton({ to, text?, style? })`
 
-Returns a Telegram Bot API 7.11+ `copy_text` button (`{ text, copy_text: { text: to }, style? }`) after validating `to` as an exact 32-byte Solana `PublicKey`.
+Validates `to` as a 32-byte Solana `PublicKey` and returns a Telegram Bot API 7.11 `copy_text` button (`{ text, copy_text: { text: to }, style? }`). Defaults `text` to `"📋 Copy Address"`.
 
 ### `solflareDepositRow(options)`
 
-Returns a ready-to-use 2-button row `[solflareDepositButton({ ..., style: "primary" }), solanaCopyAddressButton({ to })]` while validating `to` once. Supports optional `copyText` to customize the second button label.
+Returns a two-button tuple `[solflareDepositButton({ ...options, style: options.style ?? "primary" }), solanaCopyAddressButton({ to: options.to, text: options.copyText })]` and validates `to` once.
 
-### `isValidSolanaAddress(address)`, `decodeBase58(input)`, & `isValidTelegramReturnUrl(url)`
+### Validators and constants
 
-- `isValidSolanaAddress(address)` — Zero-dependency strict 32-byte Solana `PublicKey` check (supports Ed25519 wallets and off-curve PDAs).
-- `decodeBase58(input)` — Zero-dependency Bitcoin/Solana Base58 decoder returning `Uint8Array | null`.
-- `isValidTelegramReturnUrl(url)` — Strict `https://t.me/<path>` validator (rejects credentials, non-default ports, protocol-relative `//` paths, and blank paths).
+- `isValidSolanaAddress(address)` checks that `address` is valid Base58 and decodes to 32 bytes. It accepts Ed25519 wallets and off-curve PDAs such as Squads vaults and ATAs. For keys without leading `1` characters, it checks character membership and lexicographic bounds without allocating memory (~49 ns per key on Node 26 arm64).
+- `decodeBase58(input)` decodes a Bitcoin/Solana Base58 string into a `Uint8Array` using 32-bit `Math.imul` arithmetic over 16-bit limbs. It returns `null` if any character is invalid.
+- `isValidTelegramReturnUrl(url)` returns `true` for `https://t.me/<path>` URLs with no credentials, no custom port, no leading `//`, and a non-blank path.
+- Exported limits: `MIN_DEPOSIT_SOL` (`0.001`), `MAX_DEPOSIT_SOL` (`1000`), and `MAX_LABEL_CHARS` (`80`).
 
-Constants: `MIN_DEPOSIT_SOL` (`0.001`), `MAX_DEPOSIT_SOL` (`1000`), `MAX_LABEL_CHARS` (`80`).
+## Validation rules
 
-## Reference `/deposit` Page & `/api/rpc` Proxy
+- `baseUrl`, `depositUrl`, and `ref` require `https:`. Plain `http:` works on `localhost` and `127.0.0.1` for local development.
+- URLs containing `user:pass@` credentials throw.
+- `buildDepositUrl` removes any existing `to`, `label`, `amount`, `return`, or `cluster` parameter on `baseUrl` before writing validated values. Custom query parameters remain intact.
+- Label cleaning turns `\r`, `\n`, and `\t` into spaces, strips ASCII C0, DEL, C1, and Unicode BiDi control characters, trims whitespace, and caps length at 80 UTF-16 code units without splitting an emoji surrogate pair.
+- SOL amounts must be finite numbers from `0.001` to `1000`. Formatting rounds to at most 6 decimal places without scientific notation.
+- Button builders omit the `style` property when unset, so serialized JSON matches older Telegram clients and `exactOptionalPropertyTypes`.
 
-The `examples/` directory ships a complete zero-custody reference stack:
+## Hosted deposit page and RPC proxy
 
-- **Bot integration snippet:** [examples/bot-snippet.ts](examples/bot-snippet.ts)
-- **Zero-custody static `/deposit` page:** [examples/deposit-page/index.html](examples/deposit-page/index.html)
-  - Zero `innerHTML` DOM construction (XSS-safe), exact 32-byte Base58 validation even before `@solana/web3.js` loads, anti-spoofing first-6/last-6 address highlighting, synchronous mobile Universal Link handoff, HTTP confirmation polling, and self-hosted `/vendor/solana-web3.min.js`.
-  - Customize branding, limits, presets, and RPC endpoint before the main script via:
-    ```html
-    <script>
-      window.__SOLFLARE_TG_PAY_CONFIG__ = {
-        brand: "My App",
-        minSol: 0.01,
-        maxSol: 100,
-        presets: [0.1, 0.25, 0.5, 1],
-        rpcUrl: "/api/rpc",
-      };
-    </script>
-    ```
-- **Allowlisted same-origin `/api/rpc` proxy:** [examples/deposit-server.ts](examples/deposit-server.ts)
-  - Exports `createDepositServerHandler(...)` (Fetch API / Bun compatible), allowlists only `getLatestBlockhash`, `getBlockHeight`, `getSignatureStatuses`, `getBalance`, and `sendTransaction`, enforces UTF-8 16 KiB body caps, single-object JSON-RPC 2.0, same-origin / `Sec-Fetch-Site` checks, strict CSP/frame-ancestors headers on `/deposit`, and masks upstream RPC credentials on error.
+The `examples/` directory includes a runnable zero-custody setup:
 
-## Development & Verification
+- [examples/bot-snippet.ts](examples/bot-snippet.ts) builds a two-button keyboard and mobile universal link.
+- [examples/deposit-page/index.html](examples/deposit-page/index.html) is a static deposit page. It validates 32-byte Base58 addresses before `@solana/web3.js` loads, writes status messages with DOM text nodes instead of `innerHTML`, and bolds the first 6 and last 6 address characters. It loads `/vendor/solana-web3.min.js` from your origin. Set `window.__SOLFLARE_TG_PAY_CONFIG__` before the script tag to override defaults:
+  ```html
+  <script>
+    window.__SOLFLARE_TG_PAY_CONFIG__ = {
+      brand: "My App",
+      minSol: 0.01,
+      maxSol: 100,
+      presets: [0.1, 0.25, 0.5, 1],
+      rpcUrl: "/api/rpc",
+    };
+  </script>
+  ```
+- [examples/deposit-server.ts](examples/deposit-server.ts) exports `createDepositServerHandler` for Bun or any Fetch API server. It forwards five RPC methods (`getLatestBlockhash`, `getBlockHeight`, `getSignatureStatuses`, `getBalance`, and `sendTransaction`) and rejects payloads over 16,384 UTF-8 bytes or batch arrays. It blocks cross-site `Sec-Fetch-Site` and foreign `Origin` headers, sets CSP and `X-Frame-Options: DENY` on `/deposit`, and hides upstream RPC errors from the client.
+
+## Development
 
 ```bash
 npm install
@@ -152,8 +154,8 @@ npm run build
 npm test
 ```
 
-The test suite includes both unit tests (`test/telegram.test.ts`) and randomized + exhaustive boundary property tests (`test/properties.test.ts`) covering Base58 bijection, all 32 byte-length boundaries, URL fast-path/WHATWG equivalence, label sanitization, anti-smuggling, `/api/rpc` proxy security, and `/deposit` page invariants.
+`test/telegram.test.ts` tests the public API. `test/properties.test.ts` runs seeded property tests for Base58 round-trips, all 32 byte-length boundaries, URL fast-path equivalence against `new URL`, label cleaning, `/api/rpc` proxy guards, and `/deposit` page checks.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
