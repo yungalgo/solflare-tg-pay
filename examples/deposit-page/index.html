@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Deposit SOL · solflare-tg-pay</title>
+    <style>
+      :root{--ink:#121210;--muted:#615e57;--line:#e7e2d4;--accent:#fc7227}
+      *{box-sizing:border-box}
+      body{margin:0;min-height:100dvh;background:radial-gradient(circle at top right,#fff3df,#fffdf5 55%);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center;padding:20px 16px}
+      .shell{width:100%;max-width:440px}
+      .brand,.addr-box,.amount-wrap{display:flex;align-items:center;justify-content:space-between}
+      .brand{margin-bottom:14px}.brand-name{font:700 18px/1 inherit}
+      .pill{font:500 12px/1 inherit;padding:4px 10px;border-radius:999px;background:#f5efe0;color:var(--muted)}
+      .card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px 20px;box-shadow:0 12px 36px rgba(18,18,16,.06)}
+      h1{margin:0 0 4px;font-size:22px}.sub{margin:0 0 18px;font-size:14px;color:var(--muted)}
+      .label{font:700 12px/1 inherit;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:6px}
+      .addr-box{background:#faf7ef;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:13px/1.45 ui-monospace,Menlo,monospace;word-break:break-all;gap:10px}
+      .addr-edge{font-weight:700}.addr-mid{color:var(--muted)}
+      .copy-btn,.preset{border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;font-weight:600}
+      .copy-btn{flex-shrink:0;border-radius:8px;padding:6px 10px;font-size:12px}
+      .presets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+      .preset{border-radius:10px;padding:9px 6px;font-size:14px}.preset.active{border-color:var(--accent);background:#fff4ec;color:var(--accent)}
+      .amount-wrap{border:1px solid var(--line);border-radius:12px;padding:4px 12px;background:#fff;margin-bottom:16px}
+      .amount-wrap:focus-within{border-color:var(--accent)}
+      .amount-input{flex:1;border:0;outline:0;font:700 20px/1 inherit;padding:8px 0;background:transparent;color:var(--ink);width:100%}
+      .unit,.hint,.foot{color:var(--muted)}.unit{font:700 14px/1 inherit}.hint{font-size:12.5px;margin:-10px 0 14px}.foot{margin-top:14px;text-align:center;font-size:12px}
+      .btn{width:100%;border:0;border-radius:14px;padding:14px 16px;font:700 16px/1 inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+      .btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{background:#e55e14}.btn-primary:disabled{opacity:.55;cursor:not-allowed}
+      .btn-secondary{background:#f5efe0;color:var(--ink);margin-top:10px}
+      .safety,.status{margin-top:14px;padding:12px 14px;border-radius:12px;font-size:13px;line-height:1.45}
+      .safety{background:#fff6e5;border:1px solid #f4d299;color:#5b3b09}
+      .status{display:none}.status.show{display:block}.status a{color:inherit;font-weight:700}
+      .status.ok{background:#eefbf3;color:#137a46;border:1px solid #bce9cf}
+      .status.err{background:#fff0f0;color:#b82222;border:1px solid #f4c2c2}
+      .status.info{background:#f5efe0;border:1px solid var(--line)}
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <div class="brand"><span class="brand-name" id="brand-name">Solflare Deposit</span><span class="pill" id="cluster-pill">Solana Mainnet</span></div>
+      <section class="card">
+        <h1 id="title">Deposit SOL</h1>
+        <p class="sub" id="subtitle">Zero-custody transfer directly to your destination wallet.</p>
+        <div class="label">Destination Wallet</div>
+        <div class="addr-box"><span id="addr-display">—</span><button type="button" class="copy-btn" id="copy-btn">Copy</button></div>
+        <div class="label" style="margin-top:16px">Amount (SOL)</div>
+        <div class="presets" id="presets"></div>
+        <div class="amount-wrap"><input id="amount-input" class="amount-input" type="number" inputmode="decimal" step="any" /><span class="unit">SOL</span></div>
+        <div class="hint" id="cap-hint"></div>
+        <button type="button" class="btn btn-primary" id="pay-btn">🔥 Deposit with Solflare</button>
+        <a class="btn btn-secondary" id="mobile-link" style="display:none" rel="noopener">📱 Open in Solflare Mobile</a>
+        <a class="btn btn-secondary" id="return-btn" style="display:none">↩️ Return to Telegram</a>
+        <div class="status" id="status-box"></div>
+        <div class="safety"><strong>Safety:</strong> Verify the highlighted first 6 and last 6 characters before signing. Send from your own Solana wallet — never an exchange.</div>
+      </section>
+      <div class="foot">Powered by <strong>solflare-tg-pay</strong> · Zero custody, zero keys stored in browser</div>
+    </main>
+    <script src="/vendor/solana-web3.min.js"></script>
+    <script>
+      (function () {
+        const cfg = Object.assign({ brand: "Solflare Deposit", minSol: 0.001, maxSol: 1000, presets: [0.1, 0.25, 0.5, 1], rpcUrl: window.__SQUADS_DEPOSIT_RPC__ || "" }, window.__SOLFLARE_TG_PAY_CONFIG__ || {});
+        const p = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+        const to = (p.get("to") || "").trim(), label = (p.get("label") || "").trim(), presetAmt = p.get("amount"), retParam = (p.get("return") || "").trim(), cluster = (p.get("cluster") || "mainnet-beta").trim();
+        const addrEl = $("addr-display"), copyBtn = $("copy-btn"), amountEl = $("amount-input"), presetsEl = $("presets"), payBtn = $("pay-btn"), mobileLink = $("mobile-link"), returnBtn = $("return-btn"), statusBox = $("status-box"), capHint = $("cap-hint");
+        const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz", LO32 = "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM", HI32 = "JEKNVnkbo3jma5nREBBJCDoXFVeKkD56V3xKrvRmWxFG";
+        const isB58 = (s) => Boolean(s) && [...s].every((c) => B58.includes(c));
+        const isValidAddr = (a) => {
+          if (!a || a.length < 32 || a.length > 44 || !isB58(a)) return false;
+          if (a[0] !== "1") return a.length === 44 ? a <= HI32 : a.length === 43 && a >= LO32;
+          let n = 0n, k = 0, b = 0; while (k < a.length && a[k] === "1") k++;
+          for (let i = k; i < a.length; i++) n = n * 58n + BigInt(B58.indexOf(a[i]));
+          while (n > 0n) { b++; n >>= 8n; } return k + b === 32;
+        };
+        const isValidRet = (u) => { try { const x = new URL(u); return x.protocol === "https:" && x.hostname === "t.me" && !x.port && !x.username && !x.password && x.pathname.length > 1 && !x.pathname.startsWith("//") && !/^\/(?:%20|\s)+$/i.test(x.pathname); } catch { return false; } };
+        const rpcUrl = () => cluster === "devnet" ? "https://api.devnet.solana.com" : cluster === "testnet" ? "https://api.testnet.solana.com" : cfg.rpcUrl ? (String(cfg.rpcUrl).startsWith("/") ? new URL(String(cfg.rpcUrl), location.origin).toString() : String(cfg.rpcUrl)) : "https://api.mainnet-beta.solana.com";
+        const setStatus = (kind, text, href, linkText) => {
+          statusBox.className = "status show " + kind; statusBox.textContent = text;
+          if (href && linkText) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = linkText; statusBox.append(" ", a); }
+        };
+
+        $("brand-name").textContent = cfg.brand; document.title = "Deposit SOL · " + cfg.brand;
+        $("cluster-pill").textContent = cluster === "devnet" ? "Solana Devnet" : cluster === "testnet" ? "Solana Testnet" : "Solana Mainnet";
+        amountEl.min = String(cfg.minSol); amountEl.max = String(cfg.maxSol); amountEl.value = amountEl.placeholder = String(cfg.presets[1] || cfg.minSol);
+        capHint.textContent = "Min " + cfg.minSol + " SOL · Max " + cfg.maxSol + " SOL";
+        cfg.presets.forEach((v) => { const b = document.createElement("button"); b.type = "button"; b.className = "preset"; b.dataset.sol = String(v); b.textContent = v >= 1 ? v + " SOL" : String(v); presetsEl.appendChild(b); });
+        if (label) { $("title").textContent = "Deposit to " + label; $("subtitle").textContent = "Send SOL straight to your destination wallet."; }
+        if (!isValidAddr(to)) { addrEl.textContent = "Invalid destination address"; payBtn.disabled = true; setStatus("err", "Invalid or missing Solana destination address."); return; }
+
+        addrEl.textContent = "";
+        [[to.slice(0, 6), "addr-edge"], [to.slice(6, -6), "addr-mid"], [to.slice(-6), "addr-edge"]].forEach(([t, c]) => { const s = document.createElement("span"); s.className = c; s.textContent = t; addrEl.appendChild(s); });
+        if (presetAmt && Number.isFinite(Number(presetAmt)) && Number(presetAmt) >= cfg.minSol) amountEl.value = presetAmt;
+
+        let existingSol = null;
+        if (window.solanaWeb3) {
+          const { Connection, PublicKey, LAMPORTS_PER_SOL } = window.solanaWeb3;
+          new Connection(rpcUrl(), "confirmed").getBalance(new PublicKey(to)).then((l) => {
+            existingSol = l / LAMPORTS_PER_SOL;
+            if (existingSol > 0.0001) capHint.textContent = "Wallet holds " + existingSol.toFixed(2) + " SOL · Room left: " + Math.max(0, cfg.maxSol - existingSol).toFixed(2) + " SOL";
+          }).catch(() => {});
+        }
+
+        const syncPresets = () => { const v = Number(amountEl.value); presetsEl.querySelectorAll(".preset").forEach((b) => b.classList.toggle("active", Number(b.dataset.sol) === v)); };
+        presetsEl.addEventListener("click", (e) => { const b = e.target.closest(".preset"); if (b) { amountEl.value = b.dataset.sol; syncPresets(); } });
+        amountEl.addEventListener("input", syncPresets); syncPresets();
+        copyBtn.addEventListener("click", async () => { try { await navigator.clipboard.writeText(to); copyBtn.textContent = "Copied!"; setTimeout(() => { copyBtn.textContent = "Copy"; }, 1800); } catch { setStatus("info", "Address: " + to); } });
+
+        const provider = () => window.solflare || null;
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent), inSolflare = Boolean(window.fromFlutter || window.solflare?.isSolflare);
+        const syncMobile = () => {
+          const u = new URL(location.href), v = Number(amountEl.value);
+          if (Number.isFinite(v) && v >= 0.001) u.searchParams.set("amount", String(v));
+          mobileLink.href = "https://solflare.com/ul/v1/browse/" + encodeURIComponent(u.toString()) + "?ref=" + encodeURIComponent(location.origin);
+        };
+        if (isMobile && !inSolflare) { syncMobile(); amountEl.addEventListener("input", syncMobile); presetsEl.addEventListener("click", syncMobile); payBtn.style.display = "none"; mobileLink.style.display = "inline-flex"; mobileLink.className = "btn btn-primary"; mobileLink.textContent = "🔥 Open in Solflare Mobile"; }
+        else if (!provider() && !isMobile) { syncMobile(); mobileLink.style.display = "inline-flex"; mobileLink.textContent = "Get Solflare Extension / Open Mobile"; }
+        if (isValidRet(retParam)) returnBtn.href = retParam;
+
+        async function confirmHttp(conn, sig, maxH) {
+          for (const end = Date.now() + 75_000; Date.now() < end; await new Promise((r) => setTimeout(r, 1200))) {
+            const st = (await conn.getSignatureStatuses([sig]))?.value?.[0];
+            if (st?.err) throw new Error("Transaction failed on-chain.");
+            if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return;
+            if (typeof maxH === "number") { try { if (await conn.getBlockHeight("confirmed") > maxH) throw new Error("Transaction expired before confirmation."); } catch (e) { if (/expired/i.test(String(e?.message || ""))) throw e; } }
+          }
+          throw new Error("Confirmation timed out — check Solscan above.");
+        }
+
+        payBtn.addEventListener("click", async () => {
+          const sol = Number(amountEl.value);
+          if (!Number.isFinite(sol) || sol < cfg.minSol) return setStatus("err", "Minimum deposit is " + cfg.minSol + " SOL.");
+          if (sol > cfg.maxSol) return setStatus("err", "Maximum deposit is " + cfg.maxSol + " SOL.");
+          if (existingSol !== null && existingSol + sol > cfg.maxSol + 1e-9) return setStatus("err", "Max remaining is " + Math.max(0, cfg.maxSol - existingSol).toFixed(2) + " SOL.");
+          const pr = provider();
+          if (!pr) { if (isMobile) { syncMobile(); location.href = mobileLink.href; return; } return setStatus("err", "Solflare extension not detected.", "https://solflare.com", "Install Solflare"); }
+          if (!window.solanaWeb3) return setStatus("err", "Solana library is still loading.");
+          payBtn.disabled = true; payBtn.textContent = "Connecting Solflare…";
+          try {
+            if (!pr.isConnected) await pr.connect();
+            if (!pr.publicKey) throw new Error("Wallet connection cancelled.");
+            payBtn.textContent = "Approve in Solflare…";
+            const { Connection, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } = window.solanaWeb3;
+            const conn = new Connection(rpcUrl(), "confirmed"), { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+            const tx = new Transaction({ feePayer: pr.publicKey, recentBlockhash: blockhash }).add(SystemProgram.transfer({ fromPubkey: pr.publicKey, toPubkey: new PublicKey(to), lamports: Math.round(sol * LAMPORTS_PER_SOL) }));
+            const res = typeof pr.signAndSendTransaction === "function" ? await pr.signAndSendTransaction(tx) : await conn.sendRawTransaction((await pr.signTransaction(tx)).serialize());
+            const sig = typeof res === "string" ? res : res.signature;
+            if (!isB58(sig)) throw new Error("Invalid transaction signature.");
+            const solscan = "https://solscan.io/tx/" + sig + (cluster === "devnet" || cluster === "testnet" ? "?cluster=" + cluster : "");
+            payBtn.textContent = "Confirming on Solana…"; setStatus("info", "⏳ Transaction sent — confirming…", solscan, "View on Solscan");
+            await confirmHttp(conn, sig, lastValidBlockHeight);
+            setStatus("ok", "✅ Sent " + sol + " SOL!", solscan, "View on Solscan"); payBtn.textContent = "✅ Deposit Confirmed";
+            if (isValidRet(retParam)) {
+              const u = new URL(retParam), ex = u.searchParams.get("start") || "";
+              if (!ex.startsWith("dep_") || ex.length <= 20) u.searchParams.set("start", "dep_" + sig.slice(0, 56));
+              returnBtn.href = u.toString(); returnBtn.style.display = "inline-flex"; returnBtn.className = "btn btn-primary"; returnBtn.style.marginTop = "10px"; payBtn.className = "btn btn-secondary";
+            }
+          } catch (err) { setStatus("err", err?.message ? String(err.message) : "Transaction cancelled or failed."); payBtn.disabled = false; payBtn.textContent = "🔥 Deposit with Solflare"; }
+        });
+      })();
+    </script>
+  </body>
+</html>
