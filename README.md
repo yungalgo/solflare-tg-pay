@@ -2,20 +2,18 @@
 
 ![solflare-tg-pay deposit flow](assets/infographic.png)
 
-Zero-dependency TypeScript helpers for Telegram deposit buttons, native copy-address buttons, and Solflare Mobile universal links on Solana.
+If you build a Solana Telegram bot or Mini App, getting users to deposit SOL breaks on mobile. Telegram's in-app browser does not inject `window.solflare`, and raw `solana:` URIs fail across iOS and Android webviews. Asking users to copy a raw Base58 address causes drop-off and invites address-poisoning mistakes. On the backend, pulling in `@solana/web3.js` to validate addresses and build deposit links adds megabytes of dependencies to a bot server that holds no user keys.
 
-[squads.fun](https://squads.fun) built this package for Telegram bots that accept SOL without holding keys on the bot server. It ships as standard ESM for Node 20+, Bun, Deno, Cloudflare Workers, and browsers.
+`solflare-tg-pay` solves both sides without backend custody or Solana SDK dependencies. [squads.fun](https://squads.fun) built it for production Telegram bots, and it runs as standard ESM in Node 20+, Bun, Deno, Cloudflare Workers, and browsers.
 
-## Deposit flow
+## End-to-end flow
 
-Telegram's mobile in-app browser does not inject `window.solflare`. Wallet popups fail inside that webview, and `solana:` links break across iOS and Android clients.
+You call one helper on your bot server and pair it with a static `/deposit` page:
 
-This package pairs bot-side Telegram buttons with a static `/deposit` page:
-
+- Your bot validates the destination address (exact 32-byte Solana `PublicKey`), SOL amount, label, and return deep link with zero dependencies, then sends a Telegram inline keyboard row pairing a blue Solflare deposit button with a Bot API 7.11 `copy_text` fallback.
 - On mobile Telegram, `/deposit` renders a synchronous link to `https://solflare.com/ul/v1/browse/<encoded_url>?ref=<origin>`. Tapping that link opens the same page inside Solflare Mobile's browser, where `window.solflare` works.
-- On desktop or inside Solflare Mobile, the page connects `window.solflare`, builds a `SystemProgram.transfer`, and asks the wallet to sign. It confirms the transaction with HTTP polling through a same-origin `/api/rpc` proxy so your RPC API key stays on the server.
-- After confirmation, the page displays a return link to `https://t.me/<bot>?start=dep_<sig>` so your bot can check the deposit on-chain.
-- For users on Phantom, Backpack, or other wallets, `solanaCopyAddressButton` outputs a Telegram Bot API 7.11 `copy_text` button that copies the validated address in one tap.
+- On desktop or inside Solflare Mobile, `/deposit` connects `window.solflare`, builds a `SystemProgram.transfer`, signs in the user's wallet, and confirms over HTTP polling through a same-origin `/api/rpc` proxy so your RPC API key stays on the server.
+- After confirmation, the page displays a link back to `https://t.me/<bot>?start=dep_<sig>` so your bot can check the deposit on-chain and credit the user.
 
 ## Install
 
