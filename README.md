@@ -1,5 +1,7 @@
 # `solflare-tg-pay`
 
+![solflare-tg-pay deposit flow](assets/infographic.png)
+
 Zero-dependency TypeScript helpers for Telegram deposit buttons, native copy-address buttons, and Solflare Mobile universal links on Solana.
 
 [squads.fun](https://squads.fun) built this package for Telegram bots that accept SOL without holding keys on the bot server. It ships as standard ESM for Node 20+, Bun, Deno, Cloudflare Workers, and browsers.
